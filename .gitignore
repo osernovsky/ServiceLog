@@ -1,0 +1,42 @@
+# Локальные данные и резервные копии
+/data/
+/backup/
+/backups/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Секреты и файлы конкретной установки
+.env
+.env.*
+!.env.example
+.envrc
+/.ssh/
+/secrets/
+/certs/
+/tls/
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Сборки и результаты проверок
+/bin/
+/build/
+/dist/
+/servicelog
+/coverage/
+/coverage.out
+*.test
+
+# Временные файлы
+/tmp/
+/.cache/
+*.log
+*.tmp
+*.swp
+*~
+.DS_Store
