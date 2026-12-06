@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeDemo } from "../prototype/demo.mjs";
-import { addCalendar, activeOperations, latestReading, operationDue, readingWarning, removeEvent, removeRepair,
+import { makeDemo as buildDemo } from "../prototype/demo.mjs";
+import { STORAGE_KEY, loadDemo, saveDemo } from "../prototype/demo-storage.mjs";
+import { addCalendar, activeOperations, latestReading, localDate, operationDue, readingWarning, removeEvent, removeRepair,
   saveEquipment, saveEvent, saveOperation, seasonYear, seasonalDay, validateDate, whole } from "../prototype/model.mjs";
 
+const makeDemo = () => buildDemo("2026-12-05");
 const op = (state, id) => state.operations.find(item => item.id === id);
 const record = (state, fields) => saveEvent(state, {
   equipmentId: "xtrail", date: state.today, kind: "reading", title: "Показание", note: "", ...fields,
@@ -155,4 +157,65 @@ test("a missed seasonal cycle is one overdue operation and deleting a one-off re
   assert.equal(operationDue(state, oneOff).status, "done");
   removeEvent(state, "battery-nov");
   assert.equal(operationDue(state, oneOff).status, "due");
+});
+
+function inMemoryStorage() {
+  const entries = new Map();
+  return {
+    getItem: key => entries.get(key) ?? null,
+    setItem: (key, value) => entries.set(key, value),
+    removeItem: key => entries.delete(key),
+  };
+}
+
+test("the browser snapshot restores the whole journal and derives the current date on load", () => {
+  const storage = inMemoryStorage();
+  const { state, raw } = loadDemo(storage, "2026-12-05");
+  assert.equal(buildDemo().today, localDate());
+  assert.equal(localDate(new Date(2027, 0, 1, 0, 30)), "2027-01-01");
+  record(state, { reading: "39500" });
+  state.equipment[0].reference = "Проверка справки";
+  op(state, "alignment").name = "Новая проверка";
+  state.observations[0].entries.push({ id: "entry-test", date: state.today, text: "Проверка дополнения" });
+  state.repairs[0].title = "Проверка ремонта";
+  const saved = saveDemo(storage, state, raw);
+  assert.equal(Object.hasOwn(JSON.parse(saved.raw).data, "today"), false);
+  assert.deepEqual(loadDemo(storage, "2026-12-06").state, { ...state, today: "2026-12-06" });
+  assert.equal(operationDue(loadDemo(storage, "2026-12-06").state, op(state, "alignment")).status, "soon");
+  state.testDate = "2027-01-02";
+  const pinned = saveDemo(storage, state, saved.raw);
+  assert.deepEqual(loadDemo(storage, "2026-12-07").state, { ...state, today: state.testDate });
+  assert.deepEqual(saveDemo(storage, state, pinned.raw, { reset: true }), { raw: null });
+  assert.deepEqual(loadDemo(storage, "2026-12-07").state, buildDemo("2026-12-07"));
+});
+
+test("an incompatible snapshot or a storage failure keeps the demo usable", () => {
+  const storage = inMemoryStorage();
+  for (const raw of ["{", '{"version":99}', '{"version":1,"data":{"seq":1}}']) {
+    storage.setItem(STORAGE_KEY, raw);
+    const restored = loadDemo(storage, "2026-12-05");
+    assert.ok(restored.message);
+    assert.deepEqual(restored.state, makeDemo());
+    assert.equal(storage.getItem(STORAGE_KEY), raw);
+  }
+  const blocked = {
+    getItem() { throw new Error("storage blocked"); },
+  };
+  assert.ok(loadDemo(blocked, "2026-12-05").message);
+  const full = {
+    getItem: () => null,
+    setItem() { throw new Error("storage full"); },
+  };
+  assert.deepEqual(saveDemo(full, makeDemo(), null), { unavailable: true });
+});
+
+test("an older tab snapshot cannot replace newer saved edits", () => {
+  const storage = inMemoryStorage();
+  const first = loadDemo(storage, "2026-12-05");
+  const other = loadDemo(storage, "2026-12-05");
+  first.state.equipment[0].name = "Имя в первой вкладке";
+  saveDemo(storage, first.state, first.raw);
+  assert.deepEqual(saveDemo(storage, other.state, other.raw), { conflict: true });
+  assert.deepEqual(saveDemo(storage, other.state, other.raw, { reset: true }), { conflict: true });
+  assert.equal(loadDemo(storage).state.equipment[0].name, first.state.equipment[0].name);
 });

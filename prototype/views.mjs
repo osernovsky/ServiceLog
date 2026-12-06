@@ -23,8 +23,8 @@ export function header(page) {
   return `<div class="shell header-row">
     <a class="brand" href="#home"><img src="assets/mark.svg" alt="" width="38" height="38">ServiceLog</a>
     <nav class="desktop-nav" aria-label="Основное меню">${menu(page)}</nav>
-    <div class="header-end"><span class="demo-label" title="Изменения хранятся до перезагрузки страницы">Прототип</span>
-      <button class="icon-button" disabled aria-label="Настройки появятся на этапе поставки" title="Настройки появятся на этапе поставки">${icon("gear")}</button></div></div>`;
+    <div class="header-end"><span class="demo-label" title="Изменения сохраняются в этом браузере">Прототип</span>
+      ${iconAction("Настройки прототипа", "gear", "demo-settings")}</div></div>`;
 }
 
 function row(title, meta, href, { glyph = "", after = "", extra = "" } = {}) {

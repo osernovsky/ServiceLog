@@ -1,6 +1,7 @@
 import { MODES, UNITS, KINDS, completions, operationDue, latestReading, dateLabel, validateDate, seasonYear,
   seasonalDay, saveEquipment, saveOperation, saveEvent, openObservation, openRepair, removeEvent, removeRepair } from "./model.mjs";
-import { esc, icon, option, meterLabel } from "./ui.mjs";
+import { makeDemo } from "./demo.mjs";
+import { esc, icon, option, meterLabel, action } from "./ui.mjs";
 
 const equipmentAt = (state, id) => state.equipment.find(item => item.id === id);
 const eventAt = (state, id) => state.events.find(event => event.id === id);
@@ -437,8 +438,41 @@ function unlinkService(state, id) {
   };
 }
 
+function demoSettings(state) {
+  const todayButton = state.testDate
+    ? '<button class="button" type="button" data-use-today>Вернуться к текущей дате</button>' : "";
+  const changeDate = date => {
+    state.testDate = date;
+    return finish(undefined, date ? "Тестовая дата установлена" : "Восстановлена текущая дата");
+  };
+  return { title: "Настройки прототипа", button: "Применить дату",
+    html: paragraph(`Дата прототипа — ${dateLabel(state.today, true)}`) +
+      field("Тестовая дата", formDate(state, "testDate", state.testDate ?? "", true),
+        "Тестовая дата влияет на расчёт сроков и подставляется при создании записей.") +
+      `<div class="actions">${todayButton}${action("Сбросить демоданные", "demo-reset")}</div>`,
+    setup(form, complete) {
+      form.querySelector("[data-use-today]")?.addEventListener("click", () => complete(changeDate(null)));
+    },
+    submit(values) {
+      return changeDate(validateDate(values.testDate, state.today, { future: true }));
+    },
+  };
+}
+
+function demoReset(state) {
+  return { title: "Сбросить демоданные?", button: "Сбросить", danger: true,
+    html: paragraph("Все изменения демоданных в этом браузере будут удалены. Восстановятся исходный набор и текущая дата."),
+    submit() {
+      Object.assign(state, makeDemo());
+      return { route: "home", message: "Демоданные сброшены", reset: true };
+    },
+  };
+}
+
 function formConfig(state, command, id) {
   switch (command) {
+    case "demo-settings": return demoSettings(state);
+    case "demo-reset": return demoReset(state);
     case "equipment-form": return equipmentForm(state, id);
     case "equipment-archive": return equipmentArchive(state, id);
     case "reference-form": return referenceForm(state, id);
@@ -478,8 +512,12 @@ export function openDialog(state, dialog, command, id, onSave) {
   const feedback = form.querySelector(".feedback");
   const submitButton = form.querySelector('[type="submit"]');
   let awaiting = null;
+  const complete = result => {
+    dialog.close();
+    onSave(result);
+  };
   for (const button of dialog.querySelectorAll("[data-dismiss]")) button.addEventListener("click", () => dialog.close());
-  config.setup?.(form);
+  config.setup?.(form, complete);
   form.addEventListener("input", () => {
     awaiting = null;
     submitButton.textContent = buttonTitle;
@@ -498,8 +536,7 @@ export function openDialog(state, dialog, command, id, onSave) {
         feedback.hidden = false;
         submitButton.textContent = "Подтвердить показание";
       } else {
-        dialog.close();
-        onSave(result);
+        complete(result);
       }
     } catch (error) {
       awaiting = null;
@@ -510,5 +547,6 @@ export function openDialog(state, dialog, command, id, onSave) {
     }
   });
   dialog.showModal();
-  (form.querySelector('input:not([type="hidden"]):enabled, select:enabled, textarea:enabled') || submitButton).focus();
+  const firstField = form.querySelector('input:not([type="hidden"]):enabled, select:enabled, textarea:enabled');
+  (firstField || (command === "demo-reset" ? form.querySelector("[data-dismiss]") : submitButton)).focus();
 }

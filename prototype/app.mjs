@@ -1,8 +1,8 @@
-import { makeDemo } from "./demo.mjs";
+import { STORAGE_KEY, loadDemo, saveDemo } from "./demo-storage.mjs";
+import { localDate } from "./model.mjs";
 import { header, menu, renderPage } from "./views.mjs";
 import { openDialog } from "./forms.mjs";
 
-const state = makeDemo();
 const main = document.querySelector("#content");
 const desktopHeader = document.querySelector("#site-header");
 const mobileNav = document.querySelector("#mobile-nav");
@@ -11,6 +11,14 @@ const dialog = document.querySelector("#form-dialog");
 const pages = new Set(["home", "equipment", "maintenance", "work", "history"]);
 let noticeTimeout;
 let currentRoute;
+let state;
+let snapshot;
+let storage;
+try {
+  storage = window.localStorage;
+} catch {
+  // The prototype can still be used when the browser blocks storage.
+}
 
 function getRoute() {
   const parts = location.hash.slice(1).split("/");
@@ -23,6 +31,7 @@ function getRoute() {
 }
 
 function draw({ focus = false } = {}) {
+  state.today = state.testDate ?? localDate();
   const route = getRoute();
   if (route[0] !== currentRoute?.[0]) {
     desktopHeader.innerHTML = header(route[0]);
@@ -41,10 +50,31 @@ function notify(message) {
   noticeTimeout = setTimeout(() => { notice.textContent = ""; }, 4200);
 }
 
-function saved({ route, message }) {
+function restore({ focus = false } = {}) {
+  const result = loadDemo(storage);
+  state = result.state;
+  snapshot = result.raw;
+  draw({ focus });
+  if (result.message) notify(result.message);
+}
+
+function saved({ route, message, reset }) {
+  const result = saveDemo(storage, state, snapshot, { reset });
+  if (result.conflict) {
+    restore({ focus: true });
+    notify("Демоданные обновились в другой вкладке. Повторите действие с актуальными данными.");
+    return;
+  }
+  if ("raw" in result) snapshot = result.raw;
   if (route && location.hash !== "#" + route) location.hash = route;
   else draw({ focus: true });
-  if (message) notify(message);
+  if (result.unavailable) {
+    notify(`${message}. Изменения действуют до обновления страницы. Хранилище браузера недоступно.`);
+  } else if (message) notify(message);
+}
+
+function refreshClock() {
+  if (!dialog.open && !state.testDate && state.today !== localDate()) draw();
 }
 
 document.addEventListener("click", event => {
@@ -55,6 +85,8 @@ document.addEventListener("click", event => {
   }
   const button = event.target.closest("button[data-action]");
   if (!button) return;
+  if (dialog.open) dialog.close();
+  refreshClock();
   openDialog(state, dialog, button.dataset.action, button.dataset.id, saved);
 });
 
@@ -74,4 +106,9 @@ window.addEventListener("hashchange", () => {
   window.scrollTo(0, 0);
 });
 
-draw();
+window.addEventListener("focus", refreshClock);
+window.addEventListener("storage", event => {
+  if (event.storageArea === storage && (event.key === STORAGE_KEY || event.key === null) && !dialog.open) restore();
+});
+
+restore();

@@ -13,6 +13,13 @@ const DAY = 86_400_000;
 const statusOrder = ["due", "soon", "unknown", "ok"];
 const onceWarning = { km: 500, hours: 10 };
 
+export function localDate(now = new Date()) {
+  const year = String(now.getFullYear()).padStart(4, "0");
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export function dayNumber(iso) {
   return Date.parse(iso + "T00:00:00Z") / DAY;
 }

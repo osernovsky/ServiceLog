@@ -1,4 +1,6 @@
-export function makeDemo() {
+import { localDate } from "./model.mjs";
+
+export function makeDemo(today = localDate()) {
   const equipment = [
     { id: "xtrail", name: "Nissan X-Trail", description: "Бензиновый 2,5 л · 2020 г.", icon: "car", mode: "km", archived: false,
       reference: "Моторное масло: 5W-30.\nДавление в холодных шинах: 2,3 бар.\nМасляный фильтр: 15208-65F0A." },
@@ -79,5 +81,5 @@ export function makeDemo() {
     { id: "huter-runner", equipmentId: "huter", title: "Заменить изношенные лыжи ковша", eventId: null,
       source: null, created: "2026-12-03" },
   ];
-  return { today: "2026-12-05", equipment, operations, events, observations, repairs, seq: 100 };
+  return { today, testDate: null, equipment, operations, events, observations, repairs, seq: 100 };
 }
