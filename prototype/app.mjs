@@ -14,6 +14,11 @@ let currentRoute;
 
 function getRoute() {
   const parts = location.hash.slice(1).split("/");
+  if (parts[0] === "work" && parts[1] === "repair" && !state.repairs.some(item => item.id === parts[2])) {
+    history.replaceState(null, "", "#work/repairs");
+    notify("Ремонт не найден в текущих демоданных. Открыт список ремонтов.");
+    return ["work", "repairs"];
+  }
   return pages.has(parts[0]) ? parts : ["home"];
 }
 

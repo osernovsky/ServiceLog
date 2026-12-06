@@ -11,6 +11,7 @@ export const STATUS = {
 
 const DAY = 86_400_000;
 const statusOrder = ["due", "soon", "unknown", "ok"];
+const onceWarning = { km: 500, hours: 10 };
 
 export function dayNumber(iso) {
   return Date.parse(iso + "T00:00:00Z") / DAY;
@@ -120,10 +121,13 @@ function calendarCondition(target, today, start = null) {
   return { axis: "calendar", target, status };
 }
 
-function counterCondition(target, base, current) {
+function counterCondition(target, base, current, warningDistance) {
   if (target == null) return { axis: "counter", target: null, status: "unknown", reason: "Неизвестно исходное показание" };
   if (current == null) return { axis: "counter", target, status: "unknown", reason: "Нет текущего показания" };
   if (current >= target) return { axis: "counter", target, status: "due" };
+  if (warningDistance !== undefined) {
+    return { axis: "counter", target, status: target - current <= warningDistance ? "soon" : "ok" };
+  }
   if (base == null) return { axis: "counter", target, status: "unknown", reason: "Известен порог, начало отсчёта неизвестно" };
   return { axis: "counter", target, status: (current - base) / (target - base) >= 0.8 ? "soon" : "ok" };
 }
@@ -147,7 +151,8 @@ export function operationDue(state, operation, today = state.today) {
   } else if (schedule.type === "once-date") {
     conditions.push(calendarCondition(schedule.date, today));
   } else if (schedule.type === "once-meter") {
-    conditions.push(counterCondition(schedule.target, basis.reading, current));
+    const mode = state.equipment.find(item => item.id === operation.equipmentId)?.mode;
+    conditions.push(counterCondition(schedule.target, null, current, onceWarning[mode]));
   } else {
     if (schedule.calendar) {
       const start = latest ? latest.date : basis.type === "last" ? basis.date : null;
@@ -225,8 +230,6 @@ export function saveOperation(state, input, id) {
   if (type === "once-meter") {
     schedule.target = whole(input.target, { label: "Порог счётчика" });
     basis.type = "last";
-    basis.reading = whole(input.basisReading, { optional: true });
-    if (basis.reading != null && basis.reading >= schedule.target) throw new Error("Исходное показание должно быть меньше порога.");
   }
   if (type === "seasonal") {
     schedule.month = whole(input.month, { min: 1, label: "Месяц" });
@@ -236,11 +239,12 @@ export function saveOperation(state, input, id) {
     }
   }
   if (!type.startsWith("once")) {
+    const usesDeadline = basis.type === "deadline";
     if (schedule.calendar || type === "seasonal" || schedule.interval != null && basis.type === "last") {
-      basis.date = validateDate(input.basisDate, state.today, { future: basis.type === "deadline", optional: true });
+      basis.date = validateDate(input.basisDate, state.today, { future: usesDeadline, optional: !usesDeadline });
     }
-    if (schedule.interval != null) basis.reading = whole(input.basisReading, { optional: true, label: "Исходное показание или порог" });
-    if (basis.type === "deadline") basis.since = old?.basis.since || state.today;
+    if (schedule.interval != null) basis.reading = whole(input.basisReading, { optional: !usesDeadline, label: usesDeadline ? "Целевое показание" : "Исходное показание" });
+    if (usesDeadline) basis.since = old?.basis.since || state.today;
   }
   if (!schedule.calendar && schedule.interval == null && !["once-date", "once-meter", "seasonal"].includes(type)) {
     throw new Error("Выберите способ расчёта срока.");

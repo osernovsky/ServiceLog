@@ -138,9 +138,9 @@ function operationForm(state, equipmentId, operationId) {
       field("Единица времени", select("calendarUnit", calendarUnits, rule.calendar?.unit || "months")))) +
     toggled("interval", field("Интервал по счётчику", numeric("interval", rule.interval, true))) +
     toggled("seasonal", pair(field("День месяца", numeric("day", rule.day, true)), field("Месяц", numeric("month", rule.month, true)))) +
-    toggled("once-date", field("Дата выполнения", formDate(state, "targetDate", rule.date, true))) +
+    toggled("once-date", field("Плановая дата", formDate(state, "targetDate", rule.date, true))) +
     toggled("once-meter", field("Целевое показание", numeric("target", rule.target, true))) +
-    toggled("basis-type", field("Начальный отсчёт", select("basis", [["last", "Последнее выполнение"], ["deadline", "Ближайший известный срок"]],
+    toggled("basis-type", field("Начало отсчёта", select("basis", [["last", "Последнее обслуживание"], ["deadline", "Назначить будущее обслуживание"]],
       basis.type || "last"))) +
     toggled("basis-date", field("Исходная дата (необязательно)", formDate(state, "basisDate", basis.date || "", true, false))) +
     toggled("basis-meter", field("Исходное показание (необязательно)", numeric("basisReading", basis.reading))) +
@@ -153,6 +153,9 @@ function operationForm(state, equipmentId, operationId) {
         const hasCalendar = ["calendar", "combined", "seasonal"].includes(type);
         const hasInterval = ["meter", "combined"].includes(type);
         const deadline = form.elements.basis.value === "deadline";
+        const inspection = form.elements.kind.value === "inspection";
+        const equipment = equipmentAt(state, form.elements.equipmentId.value);
+        const meter = equipment?.mode === "hours" ? "Моточасы" : "Пробег";
         setPanel(form, "calendar", ["calendar", "combined"].includes(type));
         setPanel(form, "interval", hasInterval);
         setPanel(form, "seasonal", type === "seasonal");
@@ -160,11 +163,16 @@ function operationForm(state, equipmentId, operationId) {
         setPanel(form, "once-meter", type === "once-meter");
         setPanel(form, "basis-type", hasCalendar || hasInterval);
         setPanel(form, "basis-date", hasCalendar || hasInterval && !deadline);
-        setPanel(form, "basis-meter", hasInterval || type === "once-meter");
+        setPanel(form, "basis-meter", hasInterval);
+        form.elements.basis.options[0].text = inspection ? "Последняя инспекция" : "Последнее обслуживание";
+        form.elements.basis.options[1].text = inspection ? "Назначить будущую инспекцию" : "Назначить будущее обслуживание";
+        form.elements.basisDate.required = deadline && hasCalendar;
+        form.elements.basisReading.required = deadline && hasInterval;
         form.querySelector('[data-panel="basis-date"] label').textContent =
-          deadline ? "Ближайшая дата (необязательно)" : "Дата последнего выполнения (необязательно)";
+          deadline ? (inspection ? "Дата инспекции" : "Дата обслуживания")
+            : (inspection ? "Дата последней инспекции (необязательно)" : "Дата последнего обслуживания (необязательно)");
         form.querySelector('[data-panel="basis-meter"] label').textContent =
-          deadline && type !== "once-meter" ? "Ближайший порог (необязательно)" : "Исходное показание (необязательно)";
+          deadline ? (meter === "Моточасы" ? "Целевые моточасы" : "Целевой пробег") : `${meter} (необязательно)`;
       };
       onEquipment(form, id => {
         const equipment = equipmentAt(state, id);
@@ -175,6 +183,7 @@ function operationForm(state, equipmentId, operationId) {
       });
       form.elements.schedule.addEventListener("change", description);
       form.elements.basis.addEventListener("change", description);
+      form.elements.kind.addEventListener("change", description);
     },
     submit(values) {
       const saved = saveOperation(state, values, operationId);
@@ -197,7 +206,7 @@ function performForm(state, id) {
   const inspection = operation.kind === "inspection";
   const allowFollowUp = inspection && !equipment.archived;
   const seasonal = operation.schedule.type === "seasonal";
-  const html = pair(field("Дата выполнения", formDate(state)), readingField(state, equipment)) +
+  const html = pair(field(inspection ? "Дата инспекции" : "Дата обслуживания", formDate(state)), readingField(state, equipment)) +
     (seasonal ? '<p class="note small muted" data-cycle></p>' : "") +
     (inspection ? field("Результат", select("result", [["passed", "Пройдена"], ["failed", "Не пройдена"]], "passed")) : "") +
     field("Комментарий (необязательно)", area("note")) +
@@ -205,7 +214,7 @@ function performForm(state, id) {
       select("followUp", [["none", "Завершить без задачи"], ["observation", "Добавить наблюдение"], ["repair", "Создать ремонт"]], "none"))) +
       toggled("follow-description", field("Описание задачи", area("followDescription", "", true))) : "");
   return {
-    title: inspection ? "Провести инспекцию" : "Записать выполнение", subtitle: operation.name, html,
+    title: inspection ? "Провести инспекцию" : "Записать обслуживание", subtitle: operation.name, html,
     setup(form) {
       if (seasonal) {
         const showCycle = () => {
@@ -241,7 +250,7 @@ function performForm(state, id) {
           title: summary(followDescription), note: followDescription, reading: null }).event;
         openObservation(state, observation, source);
       }
-      return finish(undefined, follow ? "Инспекция и связанная задача записаны" : "Выполнение записано");
+      return finish(undefined, follow ? "Инспекция и связанная задача записаны" : inspection ? "Инспекция записана" : "Обслуживание записано");
     },
   };
 }
@@ -333,9 +342,10 @@ function repairForm(state, command, id) {
   const equipment = equipmentAt(state, task?.equipmentId || id);
   const planned = command === "repair-plan";
   const heading = planned ? "Создать ожидающий ремонт" : task ? "Завершить ремонт" : "Записать выполненный ремонт";
+  const noteLabel = planned ? "Что нужно сделать" : task ? "Комментарий (необязательно)" : "Описание выполненной работы";
   const html = chooseEquipment(state, equipment?.id, !planned && !task) +
-    field(planned ? "Что нужно сделать" : "Описание выполненной работы", area("note", "", true)) +
-    (planned ? "" : pair(field("Дата выполнения", formDate(state)), '<div data-meter></div>') + '<div data-service></div>');
+    field(noteLabel, area("note", "", !task)) +
+    (planned ? "" : pair(field("Дата ремонта", formDate(state)), '<div data-meter></div>') + '<div data-service></div>');
   return {
     title: heading, subtitle: task?.title || equipment?.name, html,
     setup(form) {
@@ -350,7 +360,7 @@ function repairForm(state, command, id) {
     },
     submit(values, checked) {
       const selected = equipmentFrom(state, values.equipmentId, planned || Boolean(task));
-      const note = required(values.note, "Опишите работу.");
+      const note = task ? (values.note || "").trim() : required(values.note, "Опишите работу.");
       if (planned) {
         const repair = openRepair(state, selected.id, note);
         return finish(`work/repair/${repair.id}`, "Ремонт запланирован");
@@ -360,7 +370,7 @@ function repairForm(state, command, id) {
         throw new Error("Выберите доступную операцию обслуживания этой техники.");
       }
       const result = saveEvent(state, { equipmentId: selected.id, date: values.date, kind: "repair",
-        title: summary(note), note, reading: values.reading, operationId }, { checked });
+        title: task?.title ?? summary(note), note, reading: values.reading, operationId }, { checked });
       if (result.warning) return result;
       if (task) task.eventId = result.event.id;
       else openRepair(state, selected.id, note, null, result.event.id);
@@ -373,15 +383,17 @@ function eventEdit(state, id) {
   const event = eventAt(state, id);
   const equipment = equipmentFrom(state, event.equipmentId);
   const hasText = event.kind !== "reading";
-  const requiredNote = event.kind === "observation" || event.kind === "repair";
+  const requiredNote = event.kind === "observation";
+  const isRepair = event.kind === "repair";
   return { title: "Исправить запись", subtitle: event.title,
     html: pair(field("Дата", formDate(state, "date", event.date)), readingField(state, equipment, event.reading, !hasText)) +
       (event.kind === "inspection" ? field("Результат",
         select("result", [["passed", "Пройдена"], ["failed", "Не пройдена"]], event.result)) : "") +
+      (isRepair ? field("Название ремонта", input("title", event.title, "required")) : "") +
       (hasText ? field(requiredNote ? "Описание" : "Комментарий (необязательно)", area("note", event.note, requiredNote)) : ""),
     submit(values, checked) {
       const note = requiredNote ? required(values.note, "Введите описание.") : (values.note || "").trim();
-      const title = requiredNote ? summary(note) : event.title;
+      const title = requiredNote ? summary(note) : isRepair ? required(values.title, "Введите название ремонта.") : event.title;
       const observation = state.observations.find(item => item.eventId === id);
       if (observation?.entries.some(entry => entry.date < values.date)) {
         throw new Error("Дата наблюдения должна быть не позже его дополнений.");

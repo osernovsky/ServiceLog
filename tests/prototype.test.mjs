@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { makeDemo } from "../prototype/demo.mjs";
 import { addCalendar, activeOperations, latestReading, operationDue, readingWarning, removeEvent, removeRepair,
-  saveEquipment, saveEvent, seasonYear, seasonalDay, validateDate, whole } from "../prototype/model.mjs";
+  saveEquipment, saveEvent, saveOperation, seasonYear, seasonalDay, validateDate, whole } from "../prototype/model.mjs";
 
 const op = (state, id) => state.operations.find(item => item.id === id);
 const record = (state, fields) => saveEvent(state, {
@@ -25,7 +25,7 @@ test("calendar dates clamp at the end of the month and seasonal ties use the lat
   assert.equal(seasonYear("2028-07-02", { month: 1, day: 1 }), 2029);
 });
 
-test("80 percent, 14 days and red at equality; unknown basis preserves a known counter limit", () => {
+test("80 percent, 14 days and red at equality for recurring deadlines", () => {
   const state = makeDemo();
   const calendar = op(state, "brakes");
   assert.equal(operationDue(state, calendar, "2026-11-28").status, "ok");
@@ -33,9 +33,48 @@ test("80 percent, 14 days and red at equality; unknown basis preserves a known c
   assert.equal(operationDue(state, calendar, "2026-12-13").status, "due");
   assert.equal(operationDue(state, op(state, "gear-oil")).status, "soon");
   assert.equal(operationDue(state, op(state, "plug")).status, "unknown");
-  assert.equal(operationDue(state, op(state, "alignment")).status, "unknown");
+  const knownTarget = { ...op(state, "air-filter"), basis: { type: "deadline", reading: 40_000, since: state.today } };
+  assert.equal(operationDue(state, knownTarget).status, "unknown");
   record(state, { reading: "40000" });
-  assert.equal(operationDue(state, op(state, "alignment")).status, "due");
+  assert.equal(operationDue(state, knownTarget).status, "due");
+});
+
+test("one-off deadlines warn at 500 km or 10 hours without a starting reading", () => {
+  const state = makeDemo();
+  const distance = op(state, "alignment");
+  for (const [reading, expected] of [["39499", "ok"], ["39500", "soon"], ["40000", "due"]]) {
+    record(state, { reading });
+    assert.equal(operationDue(state, distance).status, expected, reading);
+  }
+
+  const hours = { ...distance, equipmentId: "seapro", schedule: { type: "once-meter", target: 136 } };
+  assert.equal(operationDue(state, hours).status, "ok");
+  record(state, { equipmentId: "seapro", reading: "126" });
+  assert.equal(operationDue(state, hours).status, "soon");
+  record(state, { equipmentId: "seapro", reading: "136" });
+  assert.equal(operationDue(state, hours).status, "due");
+
+  const empty = makeDemo();
+  empty.events = empty.events.filter(event => event.equipmentId !== "seapro");
+  assert.equal(operationDue(empty, hours).status, "unknown");
+});
+
+test("an assigned first deadline requires the targets for its schedule", () => {
+  const state = makeDemo();
+  const fields = { equipmentId: "xtrail", kind: "inspection", name: "Проверка", notes: "",
+    basis: "deadline", basisDate: "", basisReading: "", calendarAmount: "6", calendarUnit: "months", interval: "10000" };
+  assert.throws(() => saveOperation(state, { ...fields, schedule: "calendar" }), /дату/);
+  assert.throws(() => saveOperation(state, { ...fields, schedule: "seasonal", day: "5", month: "12" }), /дату/);
+  assert.throws(() => saveOperation(state, { ...fields, schedule: "meter" }), /Целевое показание/);
+  assert.throws(() => saveOperation(state, { ...fields, schedule: "combined", basisDate: "2027-01-05" }), /Целевое показание/);
+  const calendar = saveOperation(state, { ...fields, schedule: "calendar", basisDate: "2027-01-05" });
+  assert.equal(calendar.basis.reading, null);
+  const meter = saveOperation(state, { ...fields, schedule: "meter", basisReading: "40000" });
+  assert.deepEqual(meter.basis, { type: "deadline", date: null, reading: 40_000, since: state.today });
+  const past = saveOperation(state, { ...fields, schedule: "combined", basis: "last" });
+  assert.deepEqual(past.basis, { type: "last", date: null, reading: null, since: null });
+  const combined = saveOperation(state, { ...fields, schedule: "combined", basisDate: "2027-01-05", basisReading: "40000" });
+  assert.deepEqual(combined.basis, { type: "deadline", date: "2027-01-05", reading: 40_000, since: state.today });
 });
 
 test("missing completion reading retains the fact and starts only the calendar interval", () => {

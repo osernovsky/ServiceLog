@@ -61,7 +61,6 @@ function home(state) {
     <span class="row-icon">${icon(glyph)}</span><span><span class="row-title">${title}</span><span class="row-meta">${meta}</span></span></span><strong class="work-total">${count}</strong></a>`;
   const overviewHead = head("Журнал обслуживания", {
     eyebrow: `<div class="eyebrow">${icon("calendar")}<time datetime="${state.today}">${dateLabel(state.today, true)}</time></div>`,
-    actions: action("Добавить технику", "equipment-form", "", { style: "primary", glyph: "plus" }),
   });
   return `${overviewHead}
     <div class="dashboard-grid">
@@ -91,8 +90,14 @@ function equipmentView(state, id) {
   if (!item) return missing();
   const latest = latestReading(state, id);
   const operations = state.operations.filter(op => op.equipmentId === id && !op.archived);
-  const openCount = state.observations.filter(op => op.equipmentId === id && op.state === "open").length +
-    state.repairs.filter(op => op.equipmentId === id && !op.eventId).length;
+  const observations = state.observations.filter(entry => entry.equipmentId === id && entry.state === "open");
+  const repairs = state.repairs.filter(entry => entry.equipmentId === id && !entry.eventId);
+  const workPreview = [
+    ...observations.map(entry => ({ date: eventAt(state, entry.eventId).date, html: observationRow(state, entry, true) })),
+    ...repairs.map(entry => ({ date: entry.created, html: pendingRepairRow(state, entry, true) })),
+  ].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3).map(entry => entry.html);
+  const historyPreview = state.events.filter(event => event.equipmentId === id).sort(recent).slice(0, 3)
+    .map(event => historyRow(state, event, true));
   const date = latest ? `Последнее показание · ${dateLabel(latest.date, true)}` : "Зафиксируйте первое показание.";
   const value = latest ? `<figcaption class="muted small">${date}</figcaption><div class="detail-figure">${numberLabel(latest.reading)} <small>${UNITS[item.mode]}</small></div>`
     : `<p class="muted small">${date}</p>`;
@@ -111,13 +116,15 @@ function equipmentView(state, id) {
   })}
   <div class="detail-grid"><div class="stack">
     ${section("Регламент ТО", list(operationRows, "Для этой техники пока нет операций."), link("Открыть ТО", `#maintenance/all/${id}`))}
-    ${section("Внеплановые работы", `<p class="note muted">${openCount ? `Открытые записи и задачи · ${openCount}` : "Открытых работ нет."}</p><div class="actions">${workButton}</div>`,
-      link("Открыть работы", `#work/all/${id}`))}
+    ${section("Внеплановые работы", list(workPreview, "Открытых работ нет.", "work-preview") +
+      `<div class="actions">${workButton}${link("Все внеплановые работы", `#work/all/${id}`)}</div>`, icon("work"))}
   </div><div class="stack">
     ${meter}
-    ${section("Справка", `<p class="note preserve">${esc(item.reference || "Справочные сведения пока не добавлены.")}</p>`, action("Изменить", "reference-form", id))}
-    ${section("История", `<div class="actions">${link("Открыть историю техники", `#history/all/${id}`)}</div>`, icon("history"))}
-  </div></div>`;
+    ${section("История", list(historyPreview, "Записей пока нет.", "history-preview") +
+      `<div class="actions">${link("Вся история", `#history/all/${id}`)}</div>`, icon("history"))}
+  </div></div>
+  ${section("Справка", `<p class="note preserve">${esc(item.reference || "Справочные сведения пока не добавлены.")}</p>`,
+    action("Изменить", "reference-form", id), "spaced reference-card")}`;
 }
 
 function equipmentFilter(state, selected, route, activeOnly = false) {
@@ -134,15 +141,17 @@ function dueConditions(result, mode) {
 function operationBlock(state, op, detail = false) {
   const item = equipmentAt(state, op.equipmentId);
   const result = op.due || operationDue(state, op);
-  const heading = detail ? "Срок и выполнение" : link(op.name, `#maintenance/op/${op.id}`, "operation-title");
-  const meta = detail ? KINDS[op.kind] : `${KINDS[op.kind]} · ${item.name}`;
+  const heading = detail ? op.kind === "inspection" ? "Срок инспекции" : "Срок обслуживания"
+    : link(op.name, `#maintenance/op/${op.id}`, "operation-title");
+  const meta = detail ? "" : `${KINDS[op.kind]} · ${item.name}`;
   const perform = !op.archived && result.status !== "done"
-    ? action(op.kind === "inspection" ? "Провести инспекцию" : "Записать выполнение", "perform", op.id, { style: "primary" }) : "";
+    ? action(op.kind === "inspection" ? "Провести инспекцию" : "Записать обслуживание", "perform", op.id, { style: "primary" }) : "";
   const actions = perform + (detail ? "" : link("Подробности", `#maintenance/op/${op.id}`));
   return `<article class="card operation-view"><div>
     <div class="actions">${statusPill(result.status)}${op.archived ? '<span class="subtle-pill">В архиве</span>' : ""}</div>
-    <h2>${heading}</h2><p class="operation-copy">${esc(meta)}</p></div>
+    <h2>${heading}</h2>${meta ? `<p class="operation-copy">${esc(meta)}</p>` : ""}</div>
     ${dueConditions(result, item.mode)}
+    ${detail && op.notes ? `<div class="operation-note"><span class="muted small">Комментарий</span><p class="note preserve">${esc(op.notes)}</p></div>` : ""}
     ${actions ? `<div class="actions">${actions}</div>` : ""}</article>`;
 }
 
@@ -156,9 +165,9 @@ function maintenance(state, type = "all", id) {
       ? action("Изменить операцию", "operation-edit", id, { glyph: "edit" }) + action("Архивировать", "operation-archive", id) : "";
     return `${head(op.name, {
       back: link("Регламент техники", `#maintenance/all/${equipment.id}`, "back-link"), meta: equipment.name, actions: edits,
-    })}<div class="detail-grid"><div class="stack">${operationBlock(state, op, true)}
-      ${op.notes ? section("Комментарий", `<p class="note preserve">${esc(op.notes)}</p>`) : ""}</div>
-      ${section("Факты выполнения", list(entries, "Записей пока нет."), icon("history"))}</div>`;
+    })}<div class="detail-grid"><div class="stack">${operationBlock(state, op, true)}</div>
+      <div class="stack">${section(op.kind === "inspection" ? "История инспекций" : "История обслуживания",
+        list(entries, "Записей пока нет."), icon("history"))}</div></div>`;
   }
   const equipment = equipmentAt(state, id);
   const selected = id || "";
@@ -215,9 +224,20 @@ function repairView(state, id) {
   const buttons = event ? link("Открыть в истории", `#history/event/${event.id}`, "button primary")
     : equipment.archived ? "" : action("Завершить ремонт", "repair-complete", id, { style: "primary", glyph: "check" }) +
       action("Удалить задачу", "repair-delete", id);
-  return `${head(task.title, { meta: equipment.name, actions: buttons, back: link("Работы техники", `#work/all/${equipment.id}`, "back-link") })}
+  return `${head(event?.title || task.title, { meta: equipment.name, actions: buttons, back: link("Работы техники", `#work/all/${equipment.id}`, "back-link") })}
     ${section("Ремонт", `<span class="subtle-pill">${event ? "Выполнен" : "Ожидает выполнения"}</span>
-    <p class="preserve">${esc(event?.note || task.title)}</p><div class="actions">${sourceLink(state, task.source)}</div>`, icon("work"))}`;
+    ${event?.note ? `<p class="preserve">${esc(event.note)}</p>` : ""}<div class="actions spaced">${sourceLink(state, task.source)}</div>`, icon("work"))}`;
+}
+
+function observationRow(state, item, preview = false) {
+  const event = eventAt(state, item.eventId);
+  const meta = preview ? `Наблюдение · ${dateLabel(event.date)}` : equipmentAt(state, item.equipmentId).name;
+  return row(event.title, meta, `#work/observation/${item.id}`, { glyph: "note" });
+}
+
+function pendingRepairRow(state, item, preview = false) {
+  const meta = preview ? `Ремонт · ${dateLabel(item.created)}` : equipmentAt(state, item.equipmentId).name;
+  return row(item.title, meta, `#work/repair/${item.id}`, { glyph: "work" });
 }
 
 function work(state, type = "all", id) {
@@ -227,9 +247,9 @@ function work(state, type = "all", id) {
   const selected = id || "";
   const includes = item => id ? item.equipmentId === id : !equipmentAt(state, item.equipmentId)?.archived;
   const obs = state.observations.filter(item => item.state === "open" && includes(item))
-    .map(item => row(eventAt(state, item.eventId).title, equipmentAt(state, item.equipmentId).name, `#work/observation/${item.id}`, { glyph: "note" }));
+    .map(item => observationRow(state, item));
   const repairs = state.repairs.filter(item => !item.eventId && includes(item))
-    .map(item => row(item.title, equipmentAt(state, item.equipmentId).name, `#work/repair/${item.id}`, { glyph: "work" }));
+    .map(item => pendingRepairRow(state, item));
   const forms = equipment?.archived ? "" : action("Наблюдение", "observation-form", selected, { style: "primary", glyph: "plus" }) +
     action("Ожидающий ремонт", "repair-plan", selected);
   const tabs = [["all", "Все"], ["observations", "Наблюдения"], ["repairs", "Ремонты"]];
@@ -240,13 +260,14 @@ function work(state, type = "all", id) {
     ${type !== "observations" ? section("Ожидающие ремонты", list(repairs, "Ожидающих ремонтов нет."), icon("work")) : ""}</div>`;
 }
 
-function historyRow(state, event) {
+function historyRow(state, event, compact = false) {
   const equipment = equipmentAt(state, event.equipmentId);
   const [label, glyph] = eventKinds[event.kind];
   const result = event.result ? event.result === "passed" ? "Пройдена" : "Не пройдена" : "";
-  return row(event.title, [dateLabel(event.date, true), equipment.name, event.reading != null ? meterLabel(event.reading, equipment.mode) : "", result]
+  const mark = event.kind === "inspection" && event.result === "passed" ? "passed" : event.kind;
+  return row(event.title, [dateLabel(event.date, !compact), compact ? "" : equipment.name, event.reading != null ? meterLabel(event.reading, equipment.mode) : "", result]
     .filter(Boolean).join(" · "), `#history/event/${event.id}`, {
-    glyph, extra: "history-row", after: `<span class="subtle-pill">${label}${event.kind === "repair" && event.operationId ? " · ТО" : ""}</span>`,
+    glyph, extra: "history-row", after: `<span class="subtle-pill history-label ${mark}">${label}${event.kind === "repair" && event.operationId ? " · ТО" : ""}</span>`,
   });
 }
 
