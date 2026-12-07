@@ -1,5 +1,14 @@
 import { localDate } from "./model.mjs";
 
+export function summerEquipment() {
+  return [
+    { id: "garden-tractor", name: "Садовый трактор", description: "Летняя техника", icon: "tractor", mode: "hours",
+      archived: false, reference: "" },
+    { id: "motorcycle", name: "Мотоцикл", description: "", icon: "motorcycle", mode: "km",
+      archived: false, reference: "" },
+  ];
+}
+
 export function makeDemo(today = localDate()) {
   const equipment = [
     { id: "xtrail", name: "Nissan X-Trail", description: "Бензиновый 2,5 л · 2020 г.", icon: "car", mode: "km", archived: false,
@@ -10,6 +19,7 @@ export function makeDemo(today = localDate()) {
       reference: "Моторное масло: 5W-30.\nСвеча: F7RTC.\nСрезные болты хранить вместе с ключом." },
     { id: "stihl", name: "Stihl MS 180", description: "Бензопила", icon: "tool", mode: "none", archived: true,
       reference: "Цепь: 3/8″ P, 1,3 мм.\nСмесь 1:50." },
+    ...summerEquipment(),
   ];
 
   const last = (date = null, reading = null) => ({ type: "last", date, reading, since: null });
@@ -18,19 +28,19 @@ export function makeDemo(today = localDate()) {
   const define = (id, equipmentId, name, kind, schedule, basis, notes = "") =>
     ({ id, equipmentId, name, kind, schedule, basis, notes, archived: false });
   const operations = [
-    define("oil", "xtrail", "Моторное масло", "service",
+    define("oil", "xtrail", "Замена моторного масла", "service",
       { type: "combined", interval: 10_000, calendar: calendar(12, "months") }, last(), "Масло и масляный фильтр."),
     define("belts", "huter", "Подготовка к зиме", "inspection",
       { type: "seasonal", month: 11, day: 15 }, last(), "Осмотреть ремень, привод шнека и срезные болты."),
     define("brakes", "xtrail", "Осмотр тормозов", "inspection",
       { type: "calendar", calendar: calendar(6, "months") }, last("2026-06-13")),
-    define("gear-oil", "seapro", "Масло редуктора", "service",
+    define("gear-oil", "seapro", "Замена масла редуктора", "service",
       { type: "meter", interval: 100 }, last("2026-07-12", 45)),
     define("alignment", "xtrail", "Проверка развала-схождения", "inspection",
       { type: "once-meter", target: 40_000 }, last()),
-    define("plug", "seapro", "Свеча зажигания", "service",
+    define("plug", "seapro", "Замена свечи зажигания", "service",
       { type: "combined", interval: 50, calendar: calendar(6, "months") }, last()),
-    define("air-filter", "xtrail", "Воздушный фильтр", "service",
+    define("air-filter", "xtrail", "Замена воздушного фильтра", "service",
       { type: "meter", interval: 15_000 }, last("2026-06-17", 28_400)),
     define("pad-replacement", "xtrail", "Замена тормозных колодок", "service",
       { type: "meter", interval: 40_000 }, last()),
@@ -46,9 +56,9 @@ export function makeDemo(today = localDate()) {
   const events = [
     event("winter-2024", "huter", "2024-11-15", "inspection", "Подготовка к зиме", null,
       "Привод и ремень исправны.", { operationId: "belts", result: "passed" }),
-    event("oil-june", "xtrail", "2026-06-17", "service", "Моторное масло", 28_400,
+    event("oil-june", "xtrail", "2026-06-17", "service", "Замена моторного масла", 28_400,
       "Заменены масло и фильтр.", { operationId: "oil" }),
-    event("plug-nov", "seapro", "2026-11-02", "service", "Свеча зажигания", null,
+    event("plug-nov", "seapro", "2026-11-02", "service", "Замена свечи зажигания", null,
       "Показание при замене не записано.", { operationId: "plug" }),
     event("battery-nov", "xtrail", "2026-11-18", "service", "Крепление аккумулятора", 37_920,
       "Крепление подтянуто.", { operationId: "battery" }),
@@ -76,9 +86,9 @@ export function makeDemo(today = localDate()) {
       entries: [], closure: "", closedDate: null },
   ];
   const repairs = [
-    { id: "pads-repair", equipmentId: "xtrail", title: "Заменить передние колодки", eventId: "pads-nov",
+    { id: "pads-repair", equipmentId: "xtrail", title: "Заменить передние колодки", note: "", eventId: "pads-nov",
       source: { type: "observation", id: "brake-noise" }, created: "2026-11-23" },
-    { id: "huter-runner", equipmentId: "huter", title: "Заменить изношенные лыжи ковша", eventId: null,
+    { id: "huter-runner", equipmentId: "huter", title: "Заменить изношенные лыжи ковша", note: "Проверить крепёж обеих лыж.", eventId: null,
       source: null, created: "2026-12-03" },
   ];
   return { today, testDate: null, equipment, operations, events, observations, repairs, seq: 100 };

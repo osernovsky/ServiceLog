@@ -139,6 +139,9 @@ img, svg { display: block; }
   margin-bottom: var(--s7);
 }
 .page-heading h1 { margin: 0; font-size: var(--title-lg); font-weight: var(--weight-medium); letter-spacing: var(--heading-track); line-height: var(--leading-tight); }
+.title-with-icon { display: flex; align-items: flex-start; gap: var(--s3); }
+.title-with-icon > .icon { width: .8em; height: .8em; flex: none; margin-top: .13em; color: var(--accent); }
+.title-with-icon > span { min-width: 0; overflow-wrap: anywhere; }
 .page-heading p { margin: var(--s2) 0 0; color: var(--muted); }
 .eyebrow { display: inline-flex; align-items: center; gap: var(--s2); color: var(--muted); font-size: var(--text-sm); margin-bottom: var(--s2); }
 .eyebrow .icon { width: 1rem; height: 1rem; }
@@ -211,10 +214,8 @@ img, svg { display: block; }
 .status.soon { color: var(--soon-ink); background: var(--soon-bg); }
 .status.ok { color: var(--ok-ink); background: var(--ok-bg); }
 .status.unknown { color: var(--unknown-ink); background: var(--unknown-bg); }
-.deadline-list .row-link { padding-block: var(--s3); }
-.deadline-list .status { flex-shrink: 0; text-align: center; }
-.deadline-list .row-title { font-size: var(--text-sm); }
-.deadline-list .row-meta { font-size: var(--text-xs); }
+.home-history .row-title { font-size: var(--text-sm); }
+.home-history .row-meta { font-size: var(--text-xs); }
 .overview-equipment .row-link { min-height: 4.5rem; }
 .count-note { color: var(--muted); flex-shrink: 0; font-size: var(--text-xs); }
 
@@ -237,6 +238,9 @@ img, svg { display: block; }
 .operation-note { display: grid; gap: var(--s1); }
 .conditions-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s1); }
 .conditions-list li { font-size: var(--text-sm); color: var(--muted); }
+.detail-conditions li { font-size: var(--text-lg); color: var(--ink); }
+.detail-conditions li strong { font-weight: var(--weight-semibold); }
+.condition-reason { display: block; color: var(--muted); font-size: var(--text-sm); }
 .history-row .row-meta time { font-variant-numeric: tabular-nums; }
 .history-row .row-icon { background: var(--surface-subtle); }
 .history-label { flex-shrink: 0; text-align: center; }
@@ -331,7 +335,6 @@ textarea { resize: vertical; min-height: 5.2rem; }
   :root { --text-xs: 0.78rem; }
   .metric-tile { padding-inline: var(--s2); }
   .count-note { display: none; }
-  .deadline-list .status { max-width: 7.25rem; }
   .dialog-head, .dialog-form { padding-inline: var(--s4); }
   .filters select { width: 100%; }
 }

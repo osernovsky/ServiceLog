@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { makeDemo as buildDemo } from "../prototype/demo.mjs";
 import { STORAGE_KEY, loadDemo, saveDemo } from "../prototype/demo-storage.mjs";
-import { addCalendar, activeOperations, latestReading, localDate, operationDue, readingWarning, removeEvent, removeRepair,
+import { addCalendar, activeOperations, editPendingRepair, latestReading, localDate, openRepair, operationDue, readingWarning, removeEvent, removeRepair,
   saveEquipment, saveEvent, saveOperation, seasonYear, seasonalDay, validateDate, whole } from "../prototype/model.mjs";
 
 const makeDemo = () => buildDemo("2026-12-05");
@@ -218,4 +218,44 @@ test("an older tab snapshot cannot replace newer saved edits", () => {
   assert.deepEqual(saveDemo(storage, other.state, other.raw), { conflict: true });
   assert.deepEqual(saveDemo(storage, other.state, other.raw, { reset: true }), { conflict: true });
   assert.equal(loadDemo(storage).state.equipment[0].name, first.state.equipment[0].name);
+});
+
+test("the first storage format migrates without rewriting saved names, dates or history", () => {
+  const storage = inMemoryStorage();
+  const original = makeDemo();
+  original.equipment = original.equipment.filter(item => !["garden-tractor", "motorcycle"].includes(item.id));
+  original.equipment[0].reference = "Своя справка";
+  op(original, "oil").name = "Моё название";
+  original.events.find(item => item.id === "oil-june").title = "Старое название в истории";
+  original.testDate = "2026-12-13";
+  for (const repair of original.repairs) delete repair.note;
+  const { today, ...data } = original;
+  storage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, data }));
+
+  const { state, raw, message } = loadDemo(storage, today);
+  assert.equal(message, undefined);
+  assert.deepEqual(state.equipment.slice(0, original.equipment.length), original.equipment);
+  assert.deepEqual(state.equipment.slice(-2).map(item => [item.icon, item.mode]), [["tractor", "hours"], ["motorcycle", "km"]]);
+  assert.deepEqual(state.operations, original.operations);
+  assert.deepEqual(state.events, original.events);
+  assert.deepEqual(state.repairs, original.repairs.map(item => ({ ...item, note: "" })));
+  assert.equal(state.today, original.testDate);
+  const saved = saveDemo(storage, state, raw);
+  assert.equal(JSON.parse(saved.raw).version, 2);
+  assert.deepEqual(loadDemo(storage, today).state, state);
+});
+
+test("editing a pending repair changes its description without disturbing the linked observation", () => {
+  const state = makeDemo();
+  const source = { type: "observation", id: "bumper" };
+  const repair = openRepair(state, "xtrail", " Проверить крепление ", { source, note: " Снять накладку " });
+  assert.equal(repair.title, "Проверить крепление");
+  assert.equal(repair.note, "Снять накладку");
+  const before = { ...repair };
+  assert.throws(() => editPendingRepair(state, repair.id, { title: " ", note: "Другой текст" }));
+  assert.deepEqual(repair, before);
+  editPendingRepair(state, repair.id, { title: "Закрепить накладку", note: "Сначала проверить клипсы" });
+  assert.deepEqual(repair, { ...before, title: "Закрепить накладку", note: "Сначала проверить клипсы" });
+  assert.equal(state.observations.find(item => item.id === source.id).state, "repair");
+  assert.throws(() => editPendingRepair(state, "pads-repair", { title: "Другое название" }), /ожидающий ремонт/);
 });

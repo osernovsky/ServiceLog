@@ -288,9 +288,9 @@ export function openObservation(state, event, source = null) {
   return observation;
 }
 
-export function openRepair(state, equipmentId, title, source = null, eventId = null) {
-  const repair = { id: nextId(state, "repair"), equipmentId, title: requiredText(title, "Описание работы"),
-    source, eventId, created: state.today };
+export function openRepair(state, equipmentId, title, { source = null, eventId = null, note = "" } = {}) {
+  const details = { title: requiredText(title, "Описание работы"), note: note.trim() };
+  const repair = { id: nextId(state, "repair"), equipmentId, ...details, source, eventId, created: state.today };
   state.repairs.push(repair);
   if (source?.type === "observation") {
     const observation = state.observations.find(item => item.id === source.id);
@@ -298,6 +298,13 @@ export function openRepair(state, equipmentId, title, source = null, eventId = n
     observation.closedDate = state.today;
   }
   return repair;
+}
+
+export function editPendingRepair(state, id, { title, note = "" }) {
+  const repair = state.repairs.find(item => item.id === id);
+  if (!repair || repair.eventId) throw new Error("Редактировать можно только ожидающий ремонт.");
+  const details = { title: requiredText(title, "Описание работы"), note: note.trim() };
+  Object.assign(repair, details);
 }
 
 export function removeRepair(state, id, reopen) {
