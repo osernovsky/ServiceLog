@@ -65,14 +65,14 @@ function home(state) {
   });
   return `${overviewHead}
     <div class="dashboard-grid">
-      ${section("Регламентное ТО", `<div class="metric-grid">${metrics}</div>`, link("Все операции", "#maintenance"), "summary-card")}
+      ${section("Регламентное ТО", `<div class="metric-grid">${metrics}</div>`, "", "summary-card")}
       ${section("Внеплановые работы", list([
         workSummary("observations", "note", "Наблюдения", "Открытые записи", observations.length),
         workSummary("repairs", "work", "Ремонты", "Ожидают выполнения", repairs.length),
       ], ""), icon("work"), "tint summary-card")}
     </div>
     <div class="dashboard-grid">
-      ${section("Моя техника", list(equipmentRows(state, active, operations), "Добавьте технику, чтобы вести журнал.", "overview-equipment"), link("Вся техника", "#equipment"))}
+      ${section("Моя техника", list(equipmentRows(state, active, operations), "Добавьте технику, чтобы вести журнал.", "overview-equipment"))}
       ${section("История", list(recentEvents.map(event => historyRow(state, event)), "Записей пока нет.", "home-history"),
         link("Вся история", "#history"))}
     </div>`;
@@ -82,10 +82,10 @@ function equipmentView(state, id) {
   if (!id || id === "archived") {
     const archived = id === "archived";
     const items = state.equipment.filter(item => item.archived === archived);
-    return `${head("Техника", { actions: action("Добавить технику", "equipment-form", "", { style: "primary", glyph: "plus" }) })}
+    return `${head("Моя техника", { actions: action("Добавить", "equipment-form", "", { style: "primary", glyph: "plus" }) })}
       <div class="list-controls"><nav class="tabs" aria-label="Состояние техники">${tab("Активная", "#equipment", !archived)}
       ${tab("Архив", "#equipment/archived", archived)}</nav></div>
-      ${section(archived ? "Архив техники" : "Моя техника", list(equipmentRows(state, items, activeOperations(state)), archived ? "В архиве пока пусто." : "Активная техника пока отсутствует.", "overview-equipment"))}`;
+      ${section(archived ? "Архив техники" : "", list(equipmentRows(state, items, activeOperations(state)), archived ? "В архиве пока пусто." : "Активная техника пока отсутствует.", "overview-equipment"))}`;
   }
   const item = equipmentAt(state, id);
   if (!item) return missing();
@@ -112,7 +112,7 @@ function equipmentView(state, id) {
   return `${head(item.name, {
     back: item.archived ? link("Архив техники", "#equipment/archived", "back-link") : "",
     glyph: item.icon,
-    meta: [item.description, item.archived ? "В архиве" : MODES[item.mode]].filter(Boolean).join(" · "),
+    meta: [item.description, item.archived ? "В архиве" : ""].filter(Boolean).join(" · "),
     actions: action("Редактировать", "equipment-form", id, { glyph: "edit" }) +
       action(item.archived ? "Вернуть из архива" : "Архивировать", "equipment-archive", id),
   })}
@@ -159,7 +159,7 @@ function operationBlock(state, op, detail = false) {
     <div class="actions">${statusPill(result.status)}${op.archived ? '<span class="subtle-pill">В архиве</span>' : ""}</div>
     ${summary}</div>
     ${dueConditions(result, item.mode, detail)}
-    ${detail && op.notes ? `<div class="operation-note"><span class="muted small">Комментарий</span><p class="note preserve">${esc(op.notes)}</p></div>` : ""}
+    ${detail && op.notes ? `<div class="detail-note"><span class="muted small">Комментарий</span><p class="note preserve">${esc(op.notes)}</p></div>` : ""}
     ${actions ? `<div class="actions">${actions}</div>` : ""}</article>`;
 }
 
@@ -186,7 +186,7 @@ function maintenance(state, type = "all", id) {
     : activeOperations(state).filter(op => op.due.status !== "done");
   if (type !== "all") items = items.filter(item => !item.archived && item.due.status === type);
   const create = equipment?.archived ? "" : action("Новая операция", "operation-form", selected, { style: "primary", glyph: "plus" });
-  return `${head("ТО", { meta: equipment?.name, actions: create })}
+  return `${head("Техническое обслуживание", { meta: equipment?.name, actions: create })}
     <div class="list-controls"><nav class="tabs" aria-label="Фильтр по сроку">${choices}</nav>${equipmentFilter(state, selected, `maintenance/${type}`, true)}</div>
     ${items.length ? `<div class="detail-grid">${items.map(op => operationBlock(state, op)).join("")}</div>`
       : section("Операции", '<p class="empty">В этом списке пока нет операций.</p>')}`;
@@ -215,7 +215,8 @@ function observationView(state, id) {
     (obs.state === "open" && !equipment.archived ? action("Создать ремонт", "observation-repair", id, { style: "primary" }) +
       action("Закрыть без ремонта", "observation-close", id) : "");
   const connections = [sourceLink(state, obs.source), repair ? link("Связанный ремонт", `#work/repair/${repair.id}`) : ""].join("");
-  return `${head(event.title, { meta: equipment.name, actions: observations, back: link("Работы техники", `#work/all/${equipment.id}`, "back-link") })}
+  return `${head(event.title, { meta: equipment.name, actions: observations,
+    back: link("« Вернуться в список работ", `#work/all/${equipment.id}`, "back-link") })}
     <div class="detail-grid">
       ${section("", `<div class="actions"><span class="subtle-pill">${workStates[obs.state]}</span><span class="small muted">${dateLabel(event.date, true)}</span></div>
         <p class="preserve">${esc(event.note)}</p>${obs.closure ? `<p class="preserve muted">${esc(obs.closure)}</p>` : ""}
@@ -236,7 +237,8 @@ function repairView(state, id) {
       action("Удалить задачу", "repair-delete", id);
   const comment = event ? event.note : task.note;
   const source = sourceLink(state, task.source);
-  return `${head(event?.title || task.title, { meta: equipment.name, actions: buttons, back: link("Работы техники", `#work/all/${equipment.id}`, "back-link") })}
+  return `${head(event?.title || task.title, { meta: equipment.name, actions: buttons,
+    back: link("« Вернуться в список работ", `#work/all/${equipment.id}`, "back-link") })}
     ${section("", `<span class="subtle-pill">${event ? "Выполнен" : "Ожидает выполнения"}</span>
     ${comment ? `<p class="preserve">${esc(comment)}</p>` : ""}
     ${source ? `<div class="actions spaced">${source}</div>` : ""}`)}`;
@@ -290,6 +292,7 @@ function eventView(state, id) {
   const equipment = equipmentAt(state, event.equipmentId);
   const operation = state.operations.find(item => item.id === event.operationId);
   const obs = state.observations.find(item => item.eventId === id);
+  const closure = obs?.state === "closed" ? obs.closure : "";
   const repair = state.repairs.find(item => item.eventId === id);
   const relationships = [obs ? link("Открыть наблюдение", `#work/observation/${obs.id}`) : "",
     repair ? link("Открыть ремонт", `#work/repair/${repair.id}`) : "",
@@ -298,12 +301,14 @@ function eventView(state, id) {
     repair && operation ? action("Снять подтверждение ТО", "unlink-service", id) : "",
   ].join("");
   const actions = action("Исправить", "event-edit", id, { glyph: "edit" }) + action("Удалить", "event-delete", id);
-  return `${head(event.title, { meta: equipment.name, actions, back: link("История техники", `#history/all/${equipment.id}`, "back-link") })}
+  return `${head(event.title, { meta: equipment.name, actions,
+    back: link("« Вернуться в историю", `#history/all/${equipment.id}`, "back-link") })}
     ${section("", `<ul class="record-meta">
       <li><span>Дата</span><strong>${dateLabel(event.date, true)}</strong></li>
       ${event.reading != null ? `<li><span>Показание</span><strong>${meterLabel(event.reading, equipment.mode)}</strong></li>` : ""}
       ${event.result ? `<li><span>Результат</span><strong>${event.result === "passed" ? "Пройдена" : "Не пройдена"}</strong></li>` : ""}
       </ul>${event.note ? `<p class="preserve">${esc(event.note)}</p>` : ""}
+      ${closure ? `<div class="detail-note spaced"><span class="muted small">Комментарий закрытия</span><p class="note preserve">${esc(closure)}</p></div>` : ""}
       ${relationships ? `<div class="actions spaced">${relationships}</div>` : ""}`)}`;
 }
 
